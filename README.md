@@ -32,19 +32,16 @@ pytest -q
 
 ## Data and verification
 
-Download **IPML-MotorEOL: A Product-Level Vibro-Acoustic Dataset for Motor
-End-of-Line Quality Inspection** as `IPML-MotorEOL.zip`:
+**Dataset release: Coming soon.** Public download access to IPML-MotorEOL
+is temporarily suspended while the experimental protocol and dataset release
+are reviewed. Updated data access information will be published here after
+that review. The previously published download link has been withdrawn.
 
-- **Baidu Netdisk / 百度网盘:** [Download the dataset](https://pan.baidu.com/s/1zyJVdGbBN1FD6UIPlrq5pQ?pwd=EAAI)
-- **Extraction code / 提取码:** `EAAI`
+The existing code, split manifests, and result tables describe the previous
+experimental version and are retained for traceability. See
+[docs/DATA.md](docs/DATA.md) for its signal format and protocol documentation.
 
-Extract the archive so that `train/`, `val/`, `test/`, and the dataset
-`README.md` are under `data/IPML-MotorEOL/`. It contains 29,000 NumPy files
-(31.12 GiB of uncompressed signal data), with seven training conditions,
-400 validation products, and 600 test products. See [docs/DATA.md](docs/DATA.md)
-for the signal format, class counts, and fixed-split instructions.
-
-The dataset archive contains the signal data. To verify saved experiment
+The previous dataset archive contains the signal data. To verify saved experiment
 results, obtain the separate results asset and place its `EXP_RESULTS`
 directory at the repository root. The following command verifies every original
 core artifact and independently recomputes all 1,944 core AUROC/AUPRC pairs:

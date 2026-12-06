@@ -40,10 +40,11 @@ Each leaf contains `checkpoint.pt`, `config.yaml`, `metrics.json`, `scores.npz`,
 
 ## Retrain from scratch
 
-Download `IPML-MotorEOL.zip` from the [dataset download page](DATA.md#download)
-and extract it to `data/IPML-MotorEOL/`, preserving the supplied train/val/test
-folders. Use the split manifest and metadata in this repository's `protocol/`
-directory.
+**Dataset release: Coming soon.** Public dataset downloads are temporarily
+suspended during protocol and release review; see [dataset availability](DATA.md#download).
+The commands below document the previous experimental version for users who
+already have that dataset. Place it at `data/IPML-MotorEOL/`, preserving its
+train/val/test folders, and use the matching split files in `protocol/`.
 
 Install the project and run its tests:
 

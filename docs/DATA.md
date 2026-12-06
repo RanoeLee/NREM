@@ -2,11 +2,14 @@
 
 ## Download
 
-**IPML-MotorEOL: A Product-Level Vibro-Acoustic Dataset for Motor End-of-Line
-Quality Inspection** is distributed as `IPML-MotorEOL.zip`:
+**Coming soon.** Public download access to **IPML-MotorEOL: A Product-Level
+Vibro-Acoustic Dataset for Motor End-of-Line Quality Inspection** is temporarily
+suspended while the experimental protocol and dataset release are reviewed.
+The previously published download link has been withdrawn. Updated access
+information will be posted here after the review; no release date is set.
 
-- **Baidu Netdisk / 百度网盘:** [Download IPML-MotorEOL.zip](https://pan.baidu.com/s/1zyJVdGbBN1FD6UIPlrq5pQ?pwd=EAAI)
-- **Extraction code / 提取码:** `EAAI`
+The documentation below describes the previous experimental version and is
+retained for traceability. It does not announce availability of a revised dataset.
 
 ## Signal format and directory layout
 
