@@ -1,5 +1,0 @@
-_base_: ../../release/NREM.yaml
-experiment:
-  name: REA_clip_1
-nrem:
-  resa_cauchy_clip: 1.0

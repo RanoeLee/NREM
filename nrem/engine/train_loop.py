@@ -6,8 +6,6 @@ No two-stage warmup, no epoch-dependent loss gating.
 from __future__ import annotations
 
 from typing import Dict, List
-import copy
-import numpy as np
 import torch
 from tqdm import tqdm
 
@@ -29,6 +27,44 @@ def _update_ema(ema_state: dict, model, decay: float) -> dict:
     return ema_state
 
 
+class _EpochMetrics:
+    """Detached, constant-memory batch means; one host transfer per report."""
+
+    def __init__(self, device):
+        self.device = device
+        self.tensor_totals = {}
+        self.host_totals = {}
+        self.counts = {}
+
+    def update(self, values):
+        for key, value in values.items():
+            if torch.is_tensor(value):
+                value = value.detach().to(device=self.device, dtype=torch.float64)
+                if value.numel() != 1:
+                    raise ValueError(f'Training metric {key!r} must be scalar')
+                value = value.reshape(())
+                if key in self.tensor_totals:
+                    self.tensor_totals[key].add_(value)
+                else:
+                    self.tensor_totals[key] = value.clone()
+            else:
+                # Other methods still return Python floats. Keep those on the
+                # host rather than uploading every diagnostic scalar to CUDA.
+                self.host_totals[key] = self.host_totals.get(key, 0.0) + float(value)
+            self.counts[key] = self.counts.get(key, 0) + 1
+
+    def means(self):
+        if not self.counts:
+            return {}
+        totals = dict(self.host_totals)
+        if self.tensor_totals:
+            keys = list(self.tensor_totals)
+            values = torch.stack([self.tensor_totals[k] for k in keys]).cpu().tolist()
+            for key, value in zip(keys, values):
+                totals[key] = totals.get(key, 0.0) + value
+        return {key: totals[key] / count for key, count in self.counts.items()}
+
+
 def train_epochs(method, loader, cfg: dict, device: str):
     tcfg      = cfg.get("train", {}) or {}
     epochs    = int(tcfg.get("epochs", 30))
@@ -37,6 +73,9 @@ def train_epochs(method, loader, cfg: dict, device: str):
     grad_clip = float(tcfg.get("grad_clip", 5.0))
     use_ema   = bool(tcfg.get("use_ema", True))
     ema_decay = float(tcfg.get("ema_decay", 0.995))
+    log_interval = int(tcfg.get("log_interval", 50))
+    if log_interval < 0:
+        raise ValueError('train.log_interval must be nonnegative (0 disables batch reports)')
 
     method.to(device)
     if hasattr(method, "before_training"):
@@ -61,10 +100,16 @@ def train_epochs(method, loader, cfg: dict, device: str):
         if hasattr(method, "set_epoch"):
             method.set_epoch(ep)
         method.train()
-        meters: Dict[str, List[float]] = {"loss": []}
-        pbar = tqdm(loader, desc=f"epoch {ep+1}/{epochs}", leave=False)
+        meters = _EpochMetrics(device)
+        try:
+            total_batches = len(loader)
+        except (TypeError, AttributeError):
+            total_batches = None
+        pbar = tqdm(loader, desc=f"epoch {ep+1}/{epochs}", leave=False,
+                    disable=not bool(tcfg.get("progress", True)))
 
-        for batch in pbar:
+        step = 0
+        for step, batch in enumerate(pbar, 1):
             batch = {k: (v.to(device, non_blocking=True) if torch.is_tensor(v) else v)
                      for k, v in batch.items()}
             loss, logs = method.training_step(batch)
@@ -75,14 +120,15 @@ def train_epochs(method, loader, cfg: dict, device: str):
             optimizer.step()
             if use_ema:
                 _update_ema(ema_state, method, ema_decay)
-            meters["loss"].append(float(loss.detach().cpu()))
-            for k, v in logs.items():
-                meters.setdefault(k, []).append(float(v))
-            pbar.set_postfix({k: f"{np.mean(v):.4f}"
-                              for k, v in meters.items() if v})
+            meters.update({"loss": loss})
+            meters.update(logs)
+            if log_interval and (step % log_interval == 0 or step == total_batches):
+                pbar.set_postfix({k: f"{v:.4f}" for k, v in meters.means().items()})
 
         row = {"epoch": ep}
-        row.update({k: float(np.mean(v)) for k, v in meters.items() if v})
+        row.update(meters.means())
+        if log_interval and total_batches is None and step and step % log_interval:
+            pbar.set_postfix({k: f"{v:.4f}" for k, v in row.items() if k != "epoch"})
         row["ema_decay"] = ema_decay if use_ema else 0.0
         print(row)
         history.append(row)

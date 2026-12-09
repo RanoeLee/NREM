@@ -58,15 +58,13 @@ def best_f1_threshold(y_true: np.ndarray, scores: np.ndarray):
 
 
 def _rankdata(a: np.ndarray) -> np.ndarray:
-    order = np.argsort(a, kind='mergesort')
-    sorted_values = a[order]
+    order = np.argsort(a, kind='stable')
     ranks = np.empty_like(order, dtype=np.float64)
+    # Mann-Whitney AUROC requires the mean rank for every tied score.
+    ends = np.r_[np.flatnonzero(np.diff(a[order]) != 0) + 1, len(a)]
     start = 0
-    while start < len(order):
-        end = start + 1
-        while end < len(order) and sorted_values[end] == sorted_values[start]:
-            end += 1
-        ranks[order[start:end]] = 0.5 * (start + end - 1)
+    for end in ends:
+        ranks[order[start:end]] = (start + end - 1) / 2.0
         start = end
     return ranks
 
@@ -74,8 +72,6 @@ def _rankdata(a: np.ndarray) -> np.ndarray:
 def roc_auc(y_true: np.ndarray, scores: np.ndarray) -> float:
     y = np.asarray(y_true).astype(np.int64)
     s = np.asarray(scores).astype(np.float64)
-    if not np.isfinite(s).all():
-        raise ValueError('scores must be finite')
     pos = y == 1
     neg = y == 0
     n_pos, n_neg = int(pos.sum()), int(neg.sum())
@@ -89,19 +85,16 @@ def roc_auc(y_true: np.ndarray, scores: np.ndarray) -> float:
 def average_precision(y_true: np.ndarray, scores: np.ndarray) -> float:
     y = np.asarray(y_true).astype(np.int64)
     s = np.asarray(scores).astype(np.float64)
-    if not np.isfinite(s).all():
-        raise ValueError('scores must be finite')
     if y.sum() == 0:
         return float('nan')
-    order = np.argsort(-s, kind='mergesort')
+    order = np.argsort(-s, kind='stable')
     y_sorted = y[order]
-    s_sorted = s[order]
-    tp = np.cumsum(y_sorted == 1)
-    group_end = np.r_[s_sorted[1:] != s_sorted[:-1], True]
-    end_indices = np.flatnonzero(group_end)
-    group_positives = np.diff(np.r_[0, tp[end_indices]])
-    precision = tp[end_indices] / (end_indices + 1)
-    recall_delta = group_positives / int(y.sum())
+    # Evaluate complete threshold groups; ordering within a tie is irrelevant.
+    ends = np.r_[np.flatnonzero(np.diff(s[order]) != 0), len(s) - 1]
+    tp = np.cumsum(y_sorted == 1)[ends]
+    fp = np.cumsum(y_sorted == 0)[ends]
+    precision = tp / np.maximum(tp + fp, 1)
+    recall_delta = np.diff(np.r_[0, tp]) / max(int(y.sum()), 1)
     return float((precision * recall_delta).sum())
 
 

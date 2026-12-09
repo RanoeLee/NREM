@@ -66,7 +66,7 @@ class NREMForward:
     rec_window:    torch.Tensor   # [B, M]
     u1_window:     torch.Tensor   # [B, M]  within-sample
     u2_window:     torch.Tensor   # [B, M]  within-condition
-    logs:          Dict[str, float]
+    logs:          Dict[str, float | torch.Tensor]
 
 
 class NREMModel(nn.Module):
@@ -90,6 +90,7 @@ class NREMModel(nn.Module):
         # Flags
         self.use_view     = bool(ncfg.get("use_view", True))
         self.use_dynamics = bool(ncfg.get("use_dynamics", True))
+        self.detach_ctm_input = bool(ncfg.get("detach_ctm_input", False))
         self.rec_mode     = str(ncfg.get("reconstruction_mode", "decoupled")).lower()
         if self.rec_mode not in {"full", "decoupled", "masked_input"}:
             raise ValueError(f"Unknown reconstruction_mode: {self.rec_mode}")
@@ -213,6 +214,9 @@ class NREMModel(nn.Module):
                 nu=nu,
                 dyn_mask_ratio=float(ncfg.get("dyn_mask_ratio", 0.15)),
                 eval_groups=int(ncfg.get("eval_dyn_groups", 4)),
+                use_scale_head=bool(ncfg.get("ctm_use_scale_head", True)),
+                guard_radius=(math.ceil(self.window_size / self.stride) - 1
+                              if ncfg.get("ctm_non_overlap_mask", False) else 0),
             )
         else:
             self.intra_run = None
@@ -258,7 +262,9 @@ class NREMModel(nn.Module):
                 "rec": out.rec_window}[key]
 
     # Forward
-    def forward(self, x: torch.Tensor, training: bool = True) -> NREMForward:
+    def forward(
+        self, x: torch.Tensor, training: bool = True, *, tensor_logs: bool = False
+    ) -> NREMForward:
         win, _ = windowize(x, self.window_size, self.stride)  # [B,M,C,W]
         B, M, C, W = win.shape
         flat = win.reshape(B * M, C * W)                      # [B*M, C*W]
@@ -321,11 +327,12 @@ class NREMModel(nn.Module):
         u2_w     = self._zeros_bm(B, M, flat)
 
         if self.use_dynamics and self.ctm is not None:
+            E_ctm = E.detach() if self.detach_ctm_input else E
             if training:
-                dyn_loss, _ = self.ctm.forward_train(E)
+                dyn_loss, _ = self.ctm.forward_train(E_ctm)
                 # u2_w stays 0 during training; loss captured in dyn_loss
             else:
-                u2_w = self.ctm.forward_eval(E)
+                u2_w = self.ctm.forward_eval(E_ctm)
 
         # ── Combined energy and raw score ─────────────────────────────────────
         window_energy = u1_w + u2_w
@@ -343,16 +350,20 @@ class NREMModel(nn.Module):
               + self.w_cov  * cov_loss
             )
 
-        logs: Dict[str, float] = {
-            "rec":        float(rec_w.mean().detach().cpu()),
-            "u1":         float(u1_w.mean().detach().cpu()),
-            "dyn_loss":   float(dyn_loss.detach().cpu()),
-            "var":        float(var_loss.detach().cpu()),
-            "cov":        float(cov_loss.detach().cpu()),
-            "e_std_mean": float(e_std_mean.detach().cpu()),
-            "e_std_min":  float(e_std_min.detach().cpu()),
-            "score":      float(sample_score.mean().detach().cpu()),
+        # Keep diagnostics on device in the training hot path. Default forward
+        # still returns Python floats for existing callers and serialization.
+        logs = {
+            "rec":        rec_w.mean().detach(),
+            "u1":         u1_w.mean().detach(),
+            "dyn_loss":   dyn_loss.detach(),
+            "var":        var_loss.detach(),
+            "cov":        cov_loss.detach(),
+            "e_std_mean": e_std_mean.detach(),
+            "e_std_min":  e_std_min.detach(),
+            "score":      sample_score.mean().detach(),
         }
+        if not tensor_logs:
+            logs = {k: float(v.cpu()) for k, v in logs.items()}
         return NREMForward(loss=loss, sample_score=sample_score,
                            window_energy=window_energy, rec_window=rec_w,
                            u1_window=u1_w, u2_window=u2_w, logs=logs)
@@ -377,6 +388,8 @@ class NREMModel(nn.Module):
             s = out.rec_window.mean(dim=1)
         elif mode == "u1_mean":
             s = out.u1_window.mean(dim=1)
+        elif mode == "u2_mean":
+            s = out.u2_window.mean(dim=1)
         elif mode in {"u12_mean", "mean"}:
             s = (out.u1_window + out.u2_window).mean(dim=1)
         elif mode in {"rea", "mr_resa"}:

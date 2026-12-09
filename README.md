@@ -1,112 +1,80 @@
-# NREM-Final
+# NREM
 
-Official research code for **Nested Residual Evidence Modeling (NREM)**, a
-sample-level motor end-of-line anomaly detector for contaminated training.
+Nested Residual Evidence Modeling for product-level motor end-of-line anomaly detection under contaminated training.
 
-NREM models reconstruction residuals at three nested scopes: Sample Residual
-Evidence (SRE), Contextual Trajectory Modeling (CTM), and Residual Evidence
-Aggregation (REA). The frozen release uses an MLP backbone, SRE mask ratio 0.30,
-and SRE/CTM weights 0.20/0.80.
+## Method
 
-## Release contents
+NREM learns reconstruction residuals with **Sample Residual Evidence (SRE)**,
+models descriptor context with **Contextual Trajectory Modeling (CTM)**,
+and combines the two streams through **Residual Evidence Aggregation (REA)**.
 
-This final 400/600-protocol project contains the model and comparison
-implementations, paper configurations, one-GPU Slurm entry points, fixed split
-membership, tests, and path-free results for all 1,944 accepted tasks. The
-separately downloadable `EXP_RESULTS` bundle adds the exact checkpoint, run
-configuration, accepted score vector, metric file, and provenance record for
-every task.
+This release provides the current native implementation: an MLP reconstruction
+backbone, complementary residual views, detached CTM input, fixed CTM scale,
+and context masks that exclude overlapping neighbors. REA calibrates window
+energies against the model's own training reference using pooled midpoint
+median/MAD statistics, applies a signed-log transformation, and combines
+product scores as `0.2 * T1 + 0.8 * T2`.
+
+The published configurations use 80 epochs, batch size 4, gradient clipping 5,
+and final EMA with decay 0.995. See [mechanism details](docs/MECHANISM.md).
+
+## Data
+
+[MotorEol validation and test sets](https://github.com/RanoeLee/IPML-EOL-datasets/tree/main/MotorEol) are available as
+[one independent Motor package](https://github.com/RanoeLee/IPML-EOL-datasets/releases/download/val-test-v1-20261209/MotorEol_val_test_v1.tar.gz):
+
+| Split | Products | Normal | Abnormal |
+| --- | ---: | ---: | ---: |
+| Validation | 600 | 300 | 300 |
+| Test | 400 | 200 | 200 |
+
+The package contains NumPy signals, explicit JSON labels, membership manifests,
+and file checksums. [Data instructions](docs/DATA.md) describe the exact paths.
+
+**The Motor training set will be publicly released upon acceptance of the
+accompanying NREM manuscript.** Training data are not included in the current
+validation/test download.
 
 ## Installation
 
-Python 3.10 or later is required. Install a CUDA-compatible PyTorch build for
-GPU training, then install the project:
+Use Python 3.10 or later and a suitable PyTorch installation.
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
-pytest -q
+python -m pytest
 ```
 
-## Data and verification
+## Training and evaluation
 
-**Dataset release: Coming soon.** Public download access to IPML-MotorEOL
-is temporarily suspended while the experimental protocol and dataset release
-are reviewed. Updated data access information will be published here after
-that review. The previously published download link has been withdrawn.
-
-The existing code, split manifests, and result tables describe the previous
-experimental version and are retained for traceability. See
-[docs/DATA.md](docs/DATA.md) for its signal format and protocol documentation.
-
-The previous dataset archive contains the signal data. To verify saved experiment
-results, obtain the separate results asset and place its `EXP_RESULTS`
-directory at the repository root. The following command verifies every original
-core artifact and independently recomputes all 1,944 core AUROC/AUPRC pairs:
+Once a separate training dataset is available:
 
 ```bash
-python -m tools.verify_final_release EXP_RESULTS
+python train.py --config configs/release/NREM.yaml \
+  --train-root /path/to/training-only-products \
+  --out runs/nrem_seed1177 --seed 1177 --device cuda
 ```
 
-### Reproduce the reported results from `EXP_RESULTS`
+Given a trained run with its checkpoint and training reference, evaluate the
+released validation split:
 
-The public code and the separately distributed `EXP_RESULTS` bundle form one
-reproducible release. A user does not need access to the training server or to
-internal experiment logs: download this repository, extract `EXP_RESULTS/` at
-the repository root, install the dependencies, and run the verification command
-above from that root. A successful run returns a JSON summary with 1,944 tasks
-and 1,944 recomputed metric pairs. It also confirms every artifact hash and
-size, the required development/reporting task scope, required metadata files,
-finite score vectors, and agreement between saved and independently recomputed
-AUROC/AUPRC values.
-
-This verifies the published experiment results without claiming bit-for-bit
-identical weights from a fresh GPU retraining. Fresh retraining instructions,
-fixed split checks, and the exact accepted artifact layout are in
-[docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md).
-
-Full commands are in [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md), and
-the accepted results are in [docs/RESULTS.md](docs/RESULTS.md).
-
-## Project structure
-
-```text
-NREM-Final/
-|-- nrem/                 # Models, methods, data loading, training engine
-|-- configs/              # Release, ablation, sensitivity, comparison configs
-|-- scripts/              # Batch and one-task/one-GPU Slurm entry points
-|-- tools/                # Evaluation, aggregation, release verification
-|-- tests/                # Lightweight regression and protocol tests
-|-- experiments/          # Complete scientific task scope
-|-- protocol/             # Fixed split membership and acceptance hashes
-|-- results/              # Accepted path-free 1,944-run tables
-|-- EXP_RESULTS/          # Supplied by the separate results asset
-|-- train.py
-`-- evaluate.py
+```bash
+python evaluate.py --run runs/nrem_seed1177 \
+  --data-root data/MotorEol_val_test_v1 --split val \
+  --out runs/nrem_seed1177_val --device cuda
 ```
 
-## Official NREM configurations
+Use `--split test` with a new output path for final testing after model weights,
+preprocessing, score definitions, and decision thresholds have been frozen.
+The evaluator reads explicit JSON labels for the opaque product filenames.
+See [usage and reproducibility](docs/REPRODUCIBILITY.md) for all artifacts.
 
-| Configuration | Role |
-|---|---|
-| `configs/release/Benchmark.yaml` | Reconstruction-only benchmark |
-| `configs/release/SRE.yaml` | Sample Residual Evidence |
-| `configs/release/CTM.yaml` | Contextual Trajectory Modeling |
-| `configs/release/NREM.yaml` | Full NREM with REA |
+## Implementation and provenance
 
-Exact configs for every comparison and ablation are also stored beside their
-accepted checkpoint in `EXP_RESULTS`.
+The native mechanism and training/scoring dependencies are copied from source
+commit `0dc5929fd515e620423ca93ac09682bcb6dc98b2`. The public command-line
+adapters handle file loading, released JSON metadata, and artifact persistence.
+Resolved configurations preserve the source values. See
+[source provenance](docs/PROVENANCE.md).
 
-## Results
-
-NREM achieves aggregate AUROC 0.956244 and AUPRC 0.953457 across seven
-contamination ratios. It is best overall, but is not claimed to dominate every
-method in every condition. Machine-readable sources are:
-
-- `results/paper_400_600_run_level.csv`
-- `results/paper_400_600_summary.csv`
-- `results/complexity_profile.csv`
-- `results/complexity_profile.json`
-- `protocol/acceptance.json`
+This repository distributes source code and configurations. Experimental result
+tables and pretrained model assets are not included in this version.

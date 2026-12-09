@@ -1,12 +1,12 @@
-# NREM: full model with SRE, CTM, and Residual Evidence Aggregation.
 experiment:
-  name: NREM
+  name: Motor80_C_Guarded_R1
 method:
   name: nrem
 data:
   channels: 6
   max_len: 48000
-  exts: [.npy]
+  exts:
+  - .npy
   recursive: true
   transpose_if_tall: true
   strict_checks: true
@@ -24,42 +24,59 @@ nrem:
   latent_dim: 256
   hidden_dim: 1024
   d_model: 128
-  residual_enc_hidden: [64, 128]
+  residual_enc_hidden:
+  - 64
+  - 128
   student_t_nu: 4.0
   dropout: 0.0
   var_gamma: 0.2
   var_eps: 0.0001
   use_covariance: true
   predictor_hidden_dim: 256
-  mask_ratio: 0.30
+  mask_ratio: 0.3
   view_mode: byol
   dyn_mask_ratio: 0.15
   dynamics_hidden: 256
   dynamics_layers: 4
-  eval_dyn_groups: 4
+  eval_dyn_groups: 8
   reconstruction_mode: decoupled
   rec_loss: student_t
   use_view: true
   use_dynamics: true
-  score_mode: rea
-  resa_energy: [u1, u2]
-  resa_stream_weights: [0.20, 0.80]
-  resa_cauchy_clip: 2.0
+  score_mode: u12_mean
+  resa_energy: u12
+  resa_cauchy_clip: 0.0
   loss_weights:
     rec: 1.0
     view: 0.1
     dyn: 0.1
     var: 0.05
     cov: 1.0
+  detach_ctm_input: true
+  ctm_use_scale_head: false
+  ctm_non_overlap_mask: true
 train:
-  epochs: 30
+  epochs: 80
   batch_size: 4
   num_workers: 4
   lr: 0.0005
-  weight_decay: 0.00001
+  weight_decay: 1.0e-05
   grad_clip: 5.0
   use_ema: true
   ema_decay: 0.995
 runtime:
-  cudnn_benchmark: true
-  allow_tf32: true
+  cudnn_benchmark: false
+  allow_tf32: false
+  num_threads: 4
+  num_interop_threads: 1
+formal_evaluation:
+  score_mode: rea_r1
+  streams:
+  - u1
+  - u2
+  weights:
+  - 0.2
+  - 0.8
+  calibration: pooled_training_midpoint_median_mad
+  transform: signed_log
+  dtype: float64

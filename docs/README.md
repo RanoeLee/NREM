@@ -1,11 +1,6 @@
-# Documentation index
+# Documentation
 
-Public-facing documentation:
-
-- [Data format and release boundary](DATA.md)
-- [Paper reproduction](REPRODUCIBILITY.md)
-- [Validated results](RESULTS.md)
-- [Complexity profiling](COMPLEXITY.md)
-
-Internal scheduler ledgers, server paths, and manuscript drafts are intentionally
-excluded from the public release.
+- [Data downloads, paths, and training-data release](DATA.md)
+- [Training and evaluation](REPRODUCIBILITY.md)
+- [Current mechanism](MECHANISM.md)
+- [Source provenance](PROVENANCE.md)

@@ -20,11 +20,11 @@ class NREMMethod(nn.Module):
     def set_epoch(self, epoch: int) -> None:
         pass
 
-    def forward(self, batch: Dict, training: bool = True):
-        return self.model(batch["x"], training=training)
+    def forward(self, batch: Dict, training: bool = True, *, tensor_logs: bool = False):
+        return self.model(batch["x"], training=training, tensor_logs=tensor_logs)
 
-    def training_step(self, batch: Dict) -> Tuple[torch.Tensor, Dict[str, float]]:
-        out = self.forward(batch, training=True)
+    def training_step(self, batch: Dict) -> Tuple[torch.Tensor, Dict[str, torch.Tensor]]:
+        out = self.forward(batch, training=True, tensor_logs=True)
         assert out.loss is not None, "Loss is None during training_step"
         return out.loss, out.logs
 

@@ -94,6 +94,8 @@ class FolderTimeSeriesDataset(Dataset):
         npy_mmap_mode=None,
         normalize: str = 'none',
         norm_stats: Dict[str, np.ndarray] | None = None,
+        files: Sequence[str | Path] | None = None,
+        infer_labels: bool = True,
     ):
         self.root = Path(root).expanduser().resolve()
         if not self.root.exists():
@@ -108,16 +110,27 @@ class FolderTimeSeriesDataset(Dataset):
         self.normalize = str(normalize).lower()
         self.norm_stats = norm_stats
 
-        files: List[Path] = []
-        iterator = self.root.rglob('*') if self.recursive else self.root.glob('*')
-        for p in iterator:
-            if p.is_file() and p.suffix.lower() in self.exts:
-                files.append(p)
-        self.files = sorted(files)
+        if files is None:
+            found: List[Path] = []
+            iterator = self.root.rglob('*') if self.recursive else self.root.glob('*')
+            for p in iterator:
+                if p.is_file() and p.suffix.lower() in self.exts:
+                    found.append(p)
+            self.files = sorted(found)
+        else:
+            self.files = [Path(p).expanduser().resolve() for p in files]
+            if len(set(self.files)) != len(self.files):
+                raise ValueError('Explicit product list contains duplicate paths')
+            for p in self.files:
+                if self.root not in p.parents or p.suffix.lower() not in self.exts:
+                    raise ValueError(f'Explicit product outside dataset root or invalid type: {p}')
+                if not p.is_file():
+                    raise FileNotFoundError(p)
         if not self.files:
             raise FileNotFoundError(f'No files with extensions {self.exts} found under {self.root}')
 
-        self.labels = [infer_label_from_path(p) for p in self.files]
+        self.labels = ([infer_label_from_path(p) for p in self.files] if infer_labels
+                       else [LABEL_UNKNOWN] * len(self.files))
 
         if self.strict_checks and self.expected_channels is not None:
             bad = []
@@ -184,6 +197,10 @@ def pad_collate_fn(batch):
     xs = [b['x'] for b in batch]
     labels = torch.tensor([b['label'] for b in batch], dtype=torch.long)
     paths = [b['path'] for b in batch]
+    # Fixed-duration product records are the common case. Stack copies them
+    # directly instead of clearing a padded buffer before copying every record.
+    if xs and all(x.shape == xs[0].shape and x.dtype == torch.float32 for x in xs):
+        return {'x': torch.stack(xs), 'label': labels, 'path': paths}
     c = max(int(x.shape[0]) for x in xs)
     t = max(int(x.shape[1]) for x in xs)
     out = torch.zeros(len(xs), c, t, dtype=torch.float32)

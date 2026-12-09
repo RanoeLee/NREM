@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 from ..modules.student_t import StudentTEnergy
 from ..modules.masking import make_window_mask
@@ -49,11 +50,18 @@ class ContextualTrajectoryModel(nn.Module):
         nu: float = 4.0,
         dyn_mask_ratio: float = 0.15,
         eval_groups: int = 4,
+        use_scale_head: bool = True,
+        guard_radius: int = 0,
     ):
         super().__init__()
         self.d_model = int(d_model)
         self.dyn_mask_ratio = float(dyn_mask_ratio)
         self.eval_groups = int(eval_groups)
+        self.guard_radius = int(guard_radius)
+        if self.guard_radius < 0 or self.eval_groups < 1:
+            raise ValueError('CTM guard radius must be nonnegative and eval groups positive')
+        if self.guard_radius and self.eval_groups < 2 * self.guard_radius + 2:
+            raise ValueError('Guarded CTM requires eval_groups >= 2 * guard_radius + 2')
 
         # Dilated 1-D conv over the M (window-index) axis
         # Input / output: [B, d_model, M]
@@ -69,7 +77,8 @@ class ContextualTrajectoryModel(nn.Module):
                 blocks.append(nn.Dropout(dropout))
         self.net = nn.Sequential(*blocks)
         self.to_mu        = nn.Conv1d(d_model, d_model, kernel_size=1)
-        self.to_log_scale = nn.Conv1d(d_model, d_model, kernel_size=1)
+        self.to_log_scale = (nn.Conv1d(d_model, d_model, kernel_size=1)
+                             if use_scale_head else None)
 
         self.energy = StudentTEnergy(nu=nu)
 
@@ -77,7 +86,7 @@ class ContextualTrajectoryModel(nn.Module):
 
     def _predict(
         self, E: torch.Tensor, mask: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor]:
+    ) -> tuple[torch.Tensor, torch.Tensor | None]:
         """Predict (μ, log_scale) at ALL positions given masked E.
 
         Parameters
@@ -90,11 +99,17 @@ class ContextualTrajectoryModel(nn.Module):
         mu        : [B, M, d]
         log_scale : [B, M, d]   clamped to [-2, 2]
         """
+        mask_in = mask
+        if self.guard_radius:
+            radius = self.guard_radius
+            mask_in = F.max_pool1d(mask.float().unsqueeze(1), 2 * radius + 1,
+                                  stride=1, padding=radius).squeeze(1) > 0
         E_in = E.clone()
-        E_in[mask] = 0.0
+        E_in[mask_in] = 0.0
         h = self.net(E_in.transpose(1, 2))         # [B, d, M]
         mu        = self.to_mu(h).transpose(1, 2)  # [B, M, d]
-        log_scale = self.to_log_scale(h).transpose(1, 2).clamp(-2.0, 2.0)
+        log_scale = (self.to_log_scale(h).transpose(1, 2).clamp(-2.0, 2.0)
+                     if self.to_log_scale is not None else None)
         return mu, log_scale
 
     # ── Training forward ─────────────────────────────────────────────────────

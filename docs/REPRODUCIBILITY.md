@@ -1,82 +1,84 @@
-# Reproducing the paper experiments
+# Training and evaluation
 
-## Accepted scope
+## Runtime
 
-The frozen protocol contains 420 development tasks on 400-val and 1,524
-reporting tasks on 600-test. Ratios are `00, 01, 05, 08, 12, 16, 20`; stochastic
-methods use seeds 2025--2034. `experiments/paper_400_600_scope.yaml` defines the
-complete method and ablation matrix.
-
-## Verify the published results
-
-Download and extract `EXP_RESULTS` at the repository root, then run:
-
-```bash
-python -m tools.verify_final_release EXP_RESULTS
-```
-
-The verifier is the release acceptance check. It checks every real-file
-SHA-256 and size, rejects links and unsafe paths, requires exactly 420
-development tasks and 1,524 reporting tasks, rejects non-finite scores, and
-recomputes every AUROC/AUPRC pair from `scores.npz` with scikit-learn. A
-successful invocation prints JSON whose `tasks` and `metrics_recomputed`
-fields are both `1944`; any missing, altered, incomplete, or inconsistent
-artifact causes a non-zero exit instead.
-
-This procedure reproduces and audits the reported metrics from the accepted
-score vectors and metadata. It does not promise bit-for-bit identical model
-weights from fresh GPU training, because hardware and kernel nondeterminism can
-change newly trained weights while leaving the documented protocol unchanged.
-
-```text
-EXP_RESULTS/NREM/{Benchmark,SRE,CTM,REA}/contam_XX/seed_YYYY/
-EXP_RESULTS/NREM/Ablations/{SRE,CTM,REA}/<variant>/contam_XX/seed_YYYY/
-EXP_RESULTS/NREM/Selection/{SRE_mask_ratio,REA_weight}/<variant>/contam_XX/seed_YYYY/
-EXP_RESULTS/Comparison/<method>/contam_XX/seed_YYYY/
-```
-
-Each leaf contains `checkpoint.pt`, `config.yaml`, `metrics.json`, `scores.npz`,
-`provenance.json`, and normalization/reference state when needed.
-
-## Retrain from scratch
-
-**Dataset release: Coming soon.** Public dataset downloads are temporarily
-suspended during protocol and release review; see [dataset availability](DATA.md#download).
-The commands below document the previous experimental version for users who
-already have that dataset. Place it at `data/IPML-MotorEOL/`, preserving its
-train/val/test folders, and use the matching split files in `protocol/`.
-
-Install the project and run its tests:
+Install with Python 3.10+ and a compatible PyTorch build:
 
 ```bash
 python -m pip install -e ".[dev]"
-pytest -q
+python -m pytest
 ```
 
-Submit one traceable experiment as one one-GPU Slurm job:
+Choose `--device cpu` for small local checks or `--device cuda` on a suitable
+training worker. On a managed cluster, run training inside its GPU scheduler.
+
+## Training
+
+The Motor training set will be publicly released upon acceptance of the
+accompanying NREM manuscript. Training requires a separate training-only folder
+of `.npy` product records. The currently released val/test package is for
+evaluation.
 
 ```bash
-sbatch scripts/slurm/run_single_config.sbatch \
-  --config configs/release/NREM.yaml \
-  --train-base data/IPML-MotorEOL/train \
-  --contam contam_20 \
-  --seed 2025 \
-  --out runs \
-  --session-name reproduce-nrem
+python train.py --config configs/release/NREM.yaml \
+  --train-root /path/to/training-only-products \
+  --out runs/nrem_seed1177 --seed 1177 --device cuda
 ```
 
-Use the config stored in the matching `EXP_RESULTS` leaf to retrain any
-comparison or ablation. Always use a new output root.
+Use `configs/release/Benchmark.yaml` for the independent reconstruction model
+or `configs/release/SRE.yaml` for independent SRE. These configurations preserve
+the native model's loss weights and common training budget. `NREM.yaml` enables
+the complete model and the current R1 readout.
 
-Evaluate against the fixed reporting split:
+The trainer fits channel normalization on TRAIN only, runs the fixed budget,
+and saves the final EMA endpoint. Initialization uses the requested seed;
+stochastic training and product order use that seed plus 4,000,003. TRAIN
+labels are not inferred or used. A new output directory is required.
+
+A completed run contains:
+
+```text
+checkpoint.pt          # final EMA, resolved config, normalizer, variant, audit
+training_snapshot.pt   # native live/EMA, optimizer, RNG, order, history snapshot
+reference.npz          # rec/u1/u2 energies from the same normalized TRAIN cohort
+calibration.json       # TRAIN-fitted robust calibration
+history.json           # training history
+```
+
+Only load checkpoints from trusted sources. No pretrained checkpoints are
+bundled with this code release.
+
+## Evaluation
+
+Download and verify the package using [DATA.md](DATA.md). For validation:
 
 ```bash
-python evaluate.py \
-  --root runs/reproduce-nrem/seed_2025/NREM/contam_20 \
-  --eval_root data/IPML-MotorEOL/test \
-  --split_manifest protocol/split_manifest.csv \
-  --split_name test --expected_ok 300 --expected_ng 300 --device cuda
+python evaluate.py --run runs/nrem_seed1177 \
+  --data-root data/MotorEol_val_test_v1 --split val \
+  --out runs/nrem_seed1177_val --device cuda
 ```
 
-Development selection uses `--split_name val --expected_ok 200 --expected_ng
-200`. Final reporting never selects hyperparameters on test data.
+For final evaluation, use `--split test` and a new output directory after all
+model and scoring choices are fixed. The selected split is loaded using its
+own JSON membership and label files. File identities, hashes, sizes, label
+coverage, and extra products are checked before model execution.
+
+The saved training normalizer is reused. No normalization or calibration is
+fitted on validation or test data. The current native readout is invoked through
+`score_branches`: Benchmark uses `raw_rec`, SRE uses `T1`, and full NREM uses
+`REA_R1`. Reference arrays come only from the trained run's own TRAIN cohort.
+The model's lower-level compatibility score modes are not the public R1 entry.
+
+Evaluation writes `scores.npz` (ordered product IDs, labels, primary score, and
+branch scores) and `metrics.json` (AUROC, average precision, and whole-tie recall
+at fixed FPR budgets). It does not choose an oracle F1 threshold. Output paths
+must be new. These files are generated by the user's run and are not included
+in the source repository.
+
+## Verification scope
+
+Tests cover the native fixed-budget endpoint, optimizer/EMA/RNG equivalence,
+CTM gradient isolation and masking, analytic robust calibration, tie-aware
+metrics, explicit JSON product labels, and a tiny synthetic train/evaluate
+workflow. Passing CPU checks verifies the implementation contracts; it does
+not assert bit-for-bit GPU retraining across hardware.
