@@ -2,6 +2,27 @@
 
 Nested Residual Evidence Modeling for product-level motor end-of-line anomaly detection under contaminated training.
 
+## Verify the ablation results
+
+Both [release packages](https://github.com/RanoeLee/NREM/releases/tag/reviewer-quickcheck-v1) work without retraining. Use Python 3.10+,
+extract one ZIP, and run the commands from the folder containing `table.py`.
+
+| Download | What you can verify |
+| --- | --- |
+| [Table check (17 KB)](https://github.com/RanoeLee/NREM/releases/download/reviewer-quickcheck-v1/nrem_table_v1.zip) | Run `python table.py` to recompute means and sample standard deviations from 448 recorded results across all 16 split and initialization pairs. Only the Python standard library is required. |
+| [21 pretrained models (1.04 GB)](https://github.com/RanoeLee/NREM/releases/download/reviewer-quickcheck-v1/nrem_quickcheck_21models_v1.zip) | Includes the table check, saved product scores, and weights for split 1524 and initialization 1177 across all seven contamination rates. |
+
+With the larger package, recompute metrics from saved scores first.
+
+```bash
+python -m pip install -r requirements.txt
+python review.py
+```
+
+To run inference on the 600 validation motors, follow the
+[waveform replay instructions](docs/REPRODUCIBILITY.md#verify-the-pretrained-models).
+[SHA-256 checksums](https://github.com/RanoeLee/NREM/releases/download/reviewer-quickcheck-v1/SHA256SUMS.txt) are available for both ZIPs.
+
 ## Method
 
 NREM learns reconstruction residuals with **Sample Residual Evidence (SRE)**,
@@ -44,7 +65,7 @@ python -m pip install -e ".[dev]"
 python -m pytest
 ```
 
-## Training and evaluation
+## Training and evaluating your own model
 
 Once a separate training dataset is available:
 
@@ -75,6 +96,3 @@ commit `0dc5929fd515e620423ca93ac09682bcb6dc98b2`. The public command-line
 adapters handle file loading, released JSON metadata, and artifact persistence.
 Resolved configurations preserve the source values. See
 [source provenance](docs/PROVENANCE.md).
-
-This repository distributes source code and configurations. Experimental result
-tables and pretrained model assets are not included in this version.

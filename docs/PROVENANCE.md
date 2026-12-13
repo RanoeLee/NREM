@@ -48,4 +48,6 @@ The three public YAML files are flattened, resolved copies of the native Motor80
 
 `nrem/data/public_package.py` validates released JSON split metadata and waveform integrity. `nrem/engine/public_release.py`, `train.py`, and `evaluate.py` connect file inputs to the native `train_fixed`, `collect_branches`, and `score_branches` functions. They preserve training-only normalization, the final EMA endpoint, and the own-TRAIN R1 reference.
 
-The native checkpoint/RNG equivalence tests remain in the public test suite. Historical-source lookup tests and private batch-controller tests are excluded. No private scheduler controllers, experimental result tables, model weights, or manuscript files are included.
+The native checkpoint/RNG equivalence tests remain in the public test suite. Historical-source lookup tests and private batch-controller tests are excluded. The source tree excludes private scheduler controllers and manuscript files.
+
+The [reviewer release](https://github.com/RanoeLee/NREM/releases/tag/reviewer-quickcheck-v1) provides the validation ablation results and 21 pretrained models as separate downloads. Its inference code corresponds to [commit `b375fd1`](https://github.com/RanoeLee/NREM/tree/b375fd125c7bf33276c5f65c7f94ebf6fef15d79). See the [verification instructions](REPRODUCIBILITY.md#verify-the-pretrained-models) for the scope of each check.

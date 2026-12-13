@@ -1,6 +1,36 @@
 # Training and evaluation
 
-## Runtime
+## Verify the pretrained models
+
+Download the [21-model ZIP](https://github.com/RanoeLee/NREM/releases/download/reviewer-quickcheck-v1/nrem_quickcheck_21models_v1.zip)
+and extract it. From the folder containing `review.py`, install the dependencies
+and verify the saved product scores.
+
+```bash
+python -m pip install -r requirements.txt
+python review.py
+```
+
+For inference, download the [MotorEol archive](DATA.md#download) into the same
+folder. The following commands cover one contamination rate and then all seven.
+
+```bash
+tar -xzf MotorEol_val_test_v1.tar.gz
+python review.py --data-root MotorEol_val_test_v1 --rate 20
+python review.py --data-root MotorEol_val_test_v1 --out replay-all
+```
+
+The script uses only the 600 validation motors. It checks 28 readouts and 112
+metrics for split 1524 and initialization 1177. Compare these results with the
+matching rows in `runs.csv`. Run `python table.py` to aggregate the recorded
+metrics across all 16 split and initialization pairs.
+
+The ablation uses raw reconstruction energy for AE and raw `u1` for independent
+SRE. The same Full checkpoint supplies both the mean of the window-wise sum
+`u1 + u2` and the calibrated NREM score `0.2 T1 + 0.8 T2`. The package
+includes the original training normalization and calibration statistics.
+
+## Runtime for training your own model
 
 Install with Python 3.10+ and a compatible PyTorch build:
 
@@ -45,10 +75,11 @@ calibration.json       # TRAIN-fitted robust calibration
 history.json           # training history
 ```
 
-Only load checkpoints from trusted sources. No pretrained checkpoints are
-bundled with this code release.
+Only load checkpoints from trusted sources. Use `evaluate.py` for runs created
+by `train.py`. The [pretrained models](#verify-the-pretrained-models) use the
+`review.py` entry point bundled in the ZIP.
 
-## Evaluation
+## Evaluation of your own trained run
 
 Download and verify the package using [DATA.md](DATA.md). For validation:
 
