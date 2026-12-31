@@ -1,12 +1,12 @@
-"""Sample Residual Evidence (SRE) — Eqs (3)-(5) in the paper.
+"""Sample Residual Encoding (SRE).
 
 Given the AE residual r_m for window m, this module:
-  1. Applies two complementary temporal masks to r_m              [Eq 3]
+  1. Applies two complementary element masks to r_m
   2. Encodes each masked residual with a shared conv encoder
-  3. Computes the BYOL-style cross-view prediction energy u1_m    [Eq 4]
+  3. Computes the BYOL-style cross-view prediction energy u1_m
   4. Returns the consensus descriptor e_m = 0.5*(ea + eb)
 
-For the M2 ablation (view_mode='symmetric'), step 3 uses the direct
+For the symmetric ablation (view_mode='symmetric'), step 3 uses the direct
 symmetric distance instead of the BYOL predictor:
     u1_m = ρ_ν(ea − eb)
 """
@@ -26,8 +26,7 @@ class ConvResidualEncoder(nn.Module):
     """Map a masked residual window [N, C, W] → descriptor [N, d_model].
 
     Applies a small stride-2 conv stack then global-average-pools over the
-    time axis. Output is L2-normalised via LayerNorm (matches prior work on
-    self-supervised descriptor learning).
+    time axis. A linear projection and LayerNorm produce the descriptor.
     """
 
     def __init__(
@@ -64,7 +63,7 @@ class ConvResidualEncoder(nn.Module):
 
 # ── Within-sample module ─────────────────────────────────────────────────────
 
-class SampleResidualEvidence(nn.Module):
+class SampleResidualEncoding(nn.Module):
     """Dual-view residual consistency — within-sample anomaly evidence.
 
     Parameters
@@ -84,8 +83,8 @@ class SampleResidualEvidence(nn.Module):
     nu : float
         Student-t degrees of freedom for ρ_ν.
     view_mode : str
-        'byol'      — asymmetric predictor + stop-gradient   [Eq 4, default]
-        'symmetric' — direct distance ρ_ν(ea−eb)              [M2 ablation]
+        'byol'      — asymmetric predictor + stop-gradient
+        'symmetric' — direct distance ρ_ν(ea−eb)
     kernel_size : int
         Conv kernel for the residual encoder.
     dropout : float
@@ -140,6 +139,7 @@ class SampleResidualEvidence(nn.Module):
         self,
         r_sg: torch.Tensor,
         training: bool = True,
+        *, generator: torch.Generator | None = None,
     ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         """Compute within-sample energy for a batch of detached residuals.
 
@@ -157,14 +157,14 @@ class SampleResidualEvidence(nn.Module):
         ea, eb  : Tensor [B*M, d]  per-view descriptors
         e       : Tensor [B*M, d]  consensus descriptor (ea+eb)/2
         """
-        # Eq 3: complementary masks on the residual
+        # Complementary masks on the residual
         ma, mb = complementary_element_mask(
-            r_sg, mask_ratio=self.mask_ratio, training=training
+            r_sg, mask_ratio=self.mask_ratio, training=training, generator=generator
         )
         ea = self.residual_encoder(ma * r_sg)   # [B*M, d]
         eb = self.residual_encoder(mb * r_sg)
 
-        # Eq 4: view consistency energy
+        # View consistency energy
         if self.view_mode == "byol":
             pa = self.predictor(ea)
             pb = self.predictor(eb)
@@ -172,7 +172,7 @@ class SampleResidualEvidence(nn.Module):
                 self.energy(pa - eb.detach()) +
                 self.energy(pb - ea.detach())
             )
-        else:   # symmetric — M2 ablation
+        else:   # symmetric — optional
             u1 = self.energy(ea - eb)
 
         e = 0.5 * (ea + eb)   # consensus descriptor
@@ -180,4 +180,4 @@ class SampleResidualEvidence(nn.Module):
 
 
 # Backward-compatible import name for checkpoints and third-party scripts.
-IntraSampleModule = SampleResidualEvidence
+SampleResidualEvidence = IntraSampleModule = SampleResidualEncoding

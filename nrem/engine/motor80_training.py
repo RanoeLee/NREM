@@ -1,9 +1,4 @@
-"""Fixed-budget native training and TRAIN-reference staircase readouts.
-
-The production runner fixes the budget at 80 epochs. This helper also accepts
-short positive budgets so the exact optimizer/EMA/RNG trajectory can be gated
-against the existing online trainer before submission.
-"""
+"""Fixed-budget EMA training, offline TRAIN fitting and frozen product scoring."""
 from __future__ import annotations
 
 import copy
@@ -15,12 +10,23 @@ import torch
 from torch.utils.data import DataLoader
 
 from nrem.data.dataset import pad_collate_fn
-from nrem.engine.budget_online import _cpu_copy
 from nrem.engine.continuous_calibration import continuous_scores, fit_median_mad
 from nrem.engine.feature_probe import _OrderSampler, state_digest
 from nrem.engine.train_loop import train_epochs
 from nrem.methods.nrem import NREMMethod
 from nrem.utils.misc import set_seed
+
+
+def _cpu_copy(value):
+    if torch.is_tensor(value):
+        return value.detach().cpu().clone()
+    if isinstance(value, dict):
+        return {k: _cpu_copy(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_cpu_copy(v) for v in value]
+    if isinstance(value, tuple):
+        return tuple(_cpu_copy(v) for v in value)
+    return copy.deepcopy(value)
 
 
 def train_fixed(dataset, cfg, initialization_seed, device):
@@ -76,7 +82,7 @@ def train_fixed(dataset, cfg, initialization_seed, device):
     model.eval()
     for parameter in model.parameters():
         parameter.grad = None
-    snapshot = dict(version=1, config=copy.deepcopy(cfg),
+    snapshot = dict(version=2, config=copy.deepcopy(cfg),
                     initialization_seed=initialization_seed, training_seed=training_seed,
                     completed_epochs=epochs, epoch=epochs - 1,
                     history=copy.deepcopy(history), audit=audit,
@@ -89,6 +95,65 @@ def train_fixed(dataset, cfg, initialization_seed, device):
     return model, history, snapshot
 
 
+def load_shared_ema(model, state):
+    """Explicitly import only compatible AE and SRE tensors from a legacy EMA.
+
+    The caller must supply its original normalization and ordered TRAIN cohort
+    to fit_reference. Never reuse a previous second stream or calibration.
+    """
+    if not model.model.use_ara:
+        raise ValueError("Shared EMA import requires an ARA model")
+    shared = {k: v for k, v in state.items() if not k.startswith("model.intra_run.")}
+    expected = dict(model.named_parameters())
+    if shared.keys() != expected.keys():
+        raise ValueError("Expected exactly the shared backbone and SRE parameters")
+    for key, value in shared.items():
+        if (value.shape != expected[key].shape or value.dtype != expected[key].dtype
+                or not torch.isfinite(value).all()):
+            raise ValueError(f"Invalid shared EMA tensor {key}")
+    # Reset both buffers even when called on an already calibrated instance.
+    empty = {k: torch.zeros_like(v) for k, v in model.named_buffers()}
+    model.load_state_dict({**shared, **empty}, strict=True)
+    model.eval().requires_grad_(False)
+
+
+@torch.inference_mode()
+def fit_reference(model, train_loader, device, seed):
+    """Fit ARA and REA once, on the final EMA and its own unlabeled TRAIN.
+
+    Random and deterministic descriptors share the residuals. The random
+    generator is local so that DataLoader iteration cannot shift the mask RNG.
+    """
+    inner = model.model
+    if any(module.training for module in model.modules()) or not inner.use_ara:
+        raise ValueError("Expected a final EMA model in eval mode with ARA enabled")
+    if torch.count_nonzero(inner.rea.stats):
+        raise ValueError("TRAIN reference is already fitted")
+    rng = torch.Generator(device=device).manual_seed(int(seed))
+    first, alternating, random_views = [], [], []
+    for batch in train_loader:
+        x = batch["x"].to(device, non_blocking=True)
+        u1, e, er = inner.reference_views(x, rng)
+        if u1.shape[1] != inner.m_windows:
+            raise ValueError("Unexpected number of TRAIN windows")
+        first.append(u1)
+        alternating.append(e)
+        random_views.append(er)
+    if not first:
+        raise ValueError("A nonempty TRAIN loader is required")
+    mu = inner.ara.estimate(torch.cat(random_views))
+    u1 = torch.cat(first).cpu().numpy()
+    u2 = inner.ara.energy(torch.cat(alternating) - mu).cpu().numpy()
+    cal = {"u1": fit_median_mad(u1), "u2": fit_median_mad(u2)}
+    # Commit both states only after validating all TRAIN energies.
+    stats = inner.rea.stats.new_tensor([[v["center"], v["scale"]] for v in cal.values()])
+    inner.ara.mu_ref.copy_(mu)
+    inner.rea.stats.copy_(stats)
+    model.requires_grad_(False)
+    inner.validate_reference()
+    return cal
+
+
 def _matrix(values, name):
     matrix = np.asarray(values, dtype=np.float64)
     if matrix.ndim != 2 or not matrix.size or not np.isfinite(matrix).all():
@@ -96,7 +161,7 @@ def _matrix(values, name):
     return matrix
 
 
-@torch.no_grad()
+@torch.inference_mode()
 def collect_branches(model, loader, device):
     """Collect rec/u1/u2 window energies in loader order, without labels."""
     model.eval()
@@ -116,39 +181,25 @@ def collect_branches(model, loader, device):
     return result
 
 
-def score_branches(reference, query, variant):
-    """Return product scores and calibrations fitted exclusively on TRAIN.
-
-    Benchmark has reconstruction only; SRE adds u1/T1; CTM adds u2/T2 and
-    fixed 0.2*T1 + 0.8*T2. Inactive branches are never calibrated, so a disabled
-    branch's all-zero matrix cannot cause a spurious MAD failure.
-    """
-    active = {'Benchmark': ('rec',), 'SRE': ('rec', 'u1'), 'CTM': ('rec', 'u1', 'u2')}
-    if variant not in active:
-        raise ValueError(f'Unknown staircase variant: {variant!r}')
-    banks = []
-    for bank, name in [(reference, 'TRAIN reference'), (query, 'Query')]:
-        if not all(key in bank for key in active[variant]):
-            raise ValueError(f'{name} is missing an active branch')
-        arrays = {key: _matrix(bank[key], f'{name} {key}') for key in active[variant]}
-        if any(array.shape != arrays['rec'].shape for array in arrays.values()):
-            raise ValueError(f'{name} active branch matrices must have matching shapes')
-        banks.append(arrays)
-    train, values = banks
-    if train['rec'].shape[1] != values['rec'].shape[1]:
-        raise ValueError('TRAIN and query window widths must match')
-    # Existing readouts average the original float32 energies. Promoting them
-    # before reduction changes rounding and can split or merge ranking ties.
-    scores = {'raw_' + key: np.asarray(query[key]).mean(axis=1) for key in values}
-    calibrations = {key: fit_median_mad(train[key]) for key in active[variant] if key != 'rec'}
-    if variant == 'SRE':
-        stats = calibrations['u1']
-        _, streams = continuous_scores(values['u1'], values['u1'], [stats, stats])
-        scores['T1'] = streams[:, 0]
-    elif variant == 'CTM':
-        rea, streams = continuous_scores(values['u1'], values['u2'],
-                                         [calibrations['u1'], calibrations['u2']])
-        scores.update(T1=streams[:, 0], T2=streams[:, 1], REA_R1=rea)
+def score_branches(model, query):
+    """Apply frozen references and return the raw and calibrated ablations."""
+    inner = model.model
+    active = {"Benchmark": ("rec",), "SRE": ("rec", "u1"),
+              "NREM": ("rec", "u1", "u2")}[inner.variant]
+    if not all(key in query for key in active):
+        raise ValueError("Query is missing an active branch")
+    arrays = {key: np.asarray(query[key]) for key in active}
+    for key, values in arrays.items():
+        _matrix(values, key)
+        if values.shape != arrays["rec"].shape or values.shape[1] != inner.m_windows:
+            raise ValueError("Incompatible query window matrices")
+    # Compute raw means in the original precision, including the sum before reduction.
+    scores = {"raw_" + k: v.mean(axis=1) for k, v in arrays.items()}
+    if inner.use_ara:
+        inner.validate_reference()
+        u1, u2 = arrays["u1"], arrays["u2"]
+        rea, streams = continuous_scores(u1, u2, inner.rea.calibrations())
+        scores.update(raw_u12=(u1 + u2).mean(axis=1), T1=streams[:, 0], T2=streams[:, 1], REA=rea)
     if not all(np.isfinite(score).all() for score in scores.values()):
-        raise ValueError('Nonfinite product scores')
-    return scores, calibrations
+        raise ValueError("Nonfinite product scores")
+    return scores

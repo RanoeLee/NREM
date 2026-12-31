@@ -1,8 +1,4 @@
-"""End-to-end joint training loop.
-
-All losses (rec, view, dyn, var, cov) are active from epoch 0.
-No two-stage warmup, no epoch-dependent loss gating.
-"""
+"""Joint reconstruction and SRE training. ARA and REA are fitted after EMA."""
 from __future__ import annotations
 
 from typing import Dict, List

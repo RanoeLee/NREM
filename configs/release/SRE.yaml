@@ -35,23 +35,16 @@ nrem:
   predictor_hidden_dim: 256
   mask_ratio: 0.3
   view_mode: byol
-  dyn_mask_ratio: 0.15
-  dynamics_hidden: 256
-  dynamics_layers: 4
-  eval_dyn_groups: 4
   reconstruction_mode: decoupled
   rec_loss: student_t
   use_view: true
-  use_dynamics: false
   score_mode: u1_mean
-  resa_energy: u1
-  resa_cauchy_clip: 0.0
   loss_weights:
     rec: 1.0
     view: 0.1
-    dyn: 0.0
     var: 0.05
     cov: 1.0
+  use_ara: false
 train:
   epochs: 80
   batch_size: 4

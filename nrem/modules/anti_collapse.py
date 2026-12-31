@@ -1,10 +1,10 @@
-"""Anti-collapse regularization — Eqs (15) and (16) in the paper.
+"""Anti-collapse regularization.
 
 Returns var_loss and cov_loss SEPARATELY so the model can apply
-independent weights (w_var and w_cov) matching Eq (17).
+independent weights (w_var and w_cov).
 
-  L_var  = (1/d) Σ_k max(0, γ − Std_n(e_k))            [Eq 15]
-  L_cov  = (1/d) Σ_{k≠l} [Cov_n(e)]²_{kl}              [Eq 16]
+  L_var  = (1/d) Σ_k max(0, γ − Std_n(e_k))
+  L_cov  = (1/d) Σ_{k≠l} [Cov_n(e)]²_{kl}
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ class AntiCollapseRegularizer(nn.Module):
     ----------
     gamma : float   lower bound on per-feature std (γ).
     eps   : float   numerical stability in sqrt.
-    use_covariance : bool   set False for M5 ablation.
+    use_covariance : bool   enable the covariance penalty.
     """
 
     def __init__(
@@ -52,8 +52,8 @@ class AntiCollapseRegularizer(nn.Module):
         """
         Returns
         -------
-        var_loss  : scalar  — Eq (15), averaged over both views
-        cov_loss  : scalar  — Eq (16), averaged over both views (0 if disabled)
+        var_loss  : scalar  — averaged over both views
+        cov_loss  : scalar  — averaged over both views (0 if disabled)
         std_mean  : scalar  — diagnostic
         std_min   : scalar  — diagnostic
         """

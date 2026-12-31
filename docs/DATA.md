@@ -18,8 +18,7 @@
 ```bash
 mkdir -p data
 tar -xzf MotorEol_val_test_v1.tar.gz -C data
-cd data/MotorEol_val_test_v1
-sha256sum -c SHA256SUMS.txt
+(cd data/MotorEol_val_test_v1 && sha256sum -c SHA256SUMS.txt)
 ```
 
 ## Paths and format
@@ -42,14 +41,14 @@ to 0 (normal) or 1 (abnormal). Each manifest declares product identity,
 relative path, byte size, and waveform SHA-256. The evaluator verifies the
 requested split's files against its manifest and reads labels from JSON.
 
-Validation and test membership are fixed. Use validation for development;
-freeze model weights, preprocessing, scoring, and thresholds before final
-test evaluation. Normalization and REA reference statistics are fitted on
-training products only. Do not train on the released evaluation products.
+Validation and test membership are fixed. Use validation for development.
+Freeze model weights, preprocessing, scoring and thresholds before final
+test evaluation. Fit the channel normalizer, ARA prototype and REA statistics
+on training products only. Keep both evaluation splits outside the training tree.
 
 ## Training data
 
-**The Motor training set will be publicly released upon acceptance of the
-accompanying NREM manuscript.** The current public archive contains validation
-and test products. Train the code only with a separate, authorized training
-population; training and evaluation datasets must remain disjoint.
+The Motor training set is scheduled for public release upon acceptance of
+the accompanying manuscript. For a new run, supply a separate, authorized
+folder of unlabeled training products as described in the
+[training guide](REPRODUCIBILITY.md#training-a-new-model).

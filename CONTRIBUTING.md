@@ -1,16 +1,17 @@
 # Contributing
 
-Contributions should be small, reproducible, and scoped to a documented
-scientific or engineering question.
+Keep each change focused on one scientific or engineering question.
 
 1. Create an isolated Python environment and install `.[dev]`.
-2. Add or update a focused test for behavior changes.
-3. Run `python -m pytest` and `python -m compileall -q nrem tools tests`.
-4. Do not commit datasets, checkpoints, run directories, logs, credentials, or
-   machine-specific paths.
-5. Keep paper-facing configuration names aligned with Benchmark, SRE, CTM,
-   REA, and NREM terminology.
+2. Add a focused test for each behavior change. Use synthetic data to test
+   training, ARA reference fitting and REA calibration.
+3. Run `python -m pytest` and `python -m compileall -q nrem train.py refit.py evaluate.py tests`.
+4. Exclude datasets, checkpoints, run directories, logs, credentials and
+   machine-specific paths from commits.
+5. Keep configuration names and documentation consistent with the three
+   published variants (Benchmark, SRE and NREM). Document any change to the
+   checkpoint format or to the training-only calibration procedure.
 
-Bug reports should include the configuration path, Python and PyTorch versions,
-input shape, command, and the complete traceback. Do not attach proprietary
-signal data unless its release is authorized.
+Bug reports should include the configuration path, Python and PyTorch
+versions, input shape, command and traceback. Remove private identifiers
+and use a synthetic signal whenever possible.

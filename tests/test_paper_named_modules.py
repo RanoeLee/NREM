@@ -1,9 +1,9 @@
-from nrem.models.ctm import ContextualTrajectoryModel
-from nrem.models.sre import SampleResidualEvidence
+from nrem.models.ara import AsymmetricResidualAnchoring
+from nrem.models.sre import SampleResidualEncoding
 from nrem.modules.rea import ResidualEvidenceAggregator
 
 
 def test_paper_named_modules_are_publicly_importable():
-    assert SampleResidualEvidence.__name__ == "SampleResidualEvidence"
-    assert ContextualTrajectoryModel.__name__ == "ContextualTrajectoryModel"
+    assert SampleResidualEncoding.__name__ == "SampleResidualEncoding"
+    assert AsymmetricResidualAnchoring.__name__ == "AsymmetricResidualAnchoring"
     assert ResidualEvidenceAggregator.__name__ == "ResidualEvidenceAggregator"

@@ -1,6 +1,7 @@
 # Documentation
 
-- [Data downloads, paths, and training-data release](DATA.md)
-- [Training and evaluation](REPRODUCIBILITY.md)
-- [Current mechanism](MECHANISM.md)
-- [Source provenance](PROVENANCE.md)
+- [MotorEol downloads and file layout](DATA.md)
+- [Training, calibration artifacts and evaluation](REPRODUCIBILITY.md)
+- [Sample Residual Encoding, Asymmetric Residual Anchoring and aggregation](MECHANISM.md)
+- [Model versions and provenance](PROVENANCE.md)
+- [Archived CTM validation replay](REPRODUCIBILITY.md#verify-the-pretrained-models)

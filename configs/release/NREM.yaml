@@ -1,5 +1,5 @@
 experiment:
-  name: Motor80_C_Guarded_R1
+  name: Motor80_SRE_ARA_REA
 method:
   name: nrem
 data:
@@ -35,26 +35,16 @@ nrem:
   predictor_hidden_dim: 256
   mask_ratio: 0.3
   view_mode: byol
-  dyn_mask_ratio: 0.15
-  dynamics_hidden: 256
-  dynamics_layers: 4
-  eval_dyn_groups: 8
   reconstruction_mode: decoupled
   rec_loss: student_t
   use_view: true
-  use_dynamics: true
-  score_mode: u12_mean
-  resa_energy: u12
-  resa_cauchy_clip: 0.0
+  score_mode: rea
   loss_weights:
     rec: 1.0
     view: 0.1
-    dyn: 0.1
     var: 0.05
     cov: 1.0
-  detach_ctm_input: true
-  ctm_use_scale_head: false
-  ctm_non_overlap_mask: true
+  use_ara: true
 train:
   epochs: 80
   batch_size: 4
@@ -69,14 +59,3 @@ runtime:
   allow_tf32: false
   num_threads: 4
   num_interop_threads: 1
-formal_evaluation:
-  score_mode: rea_r1
-  streams:
-  - u1
-  - u2
-  weights:
-  - 0.2
-  - 0.8
-  calibration: pooled_training_midpoint_median_mad
-  transform: signed_log
-  dtype: float64

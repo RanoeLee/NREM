@@ -7,13 +7,20 @@ from nrem.models.nrem import NREMModel
 
 
 def tiny_cfg():
-    return dict(data=dict(channels=2,max_len=48),nrem=dict(window_size=16,stride=8,backbone='mlp',latent_dim=4,hidden_dim=16,d_model=8,residual_enc_hidden=[4,8],conv_kernel=3,dynamics_layers=2,ctm_use_scale_head=False,ctm_non_overlap_mask=True,eval_dyn_groups=8,dropout=0.,loss_weights=dict(dyn=.1)),train=dict(epochs=2,batch_size=2,lr=.0005,weight_decay=.00001,grad_clip=5.,use_ema=True,ema_decay=.995,log_interval=0,progress=False))
+    return dict(
+        data=dict(channels=2, max_len=48),
+        nrem=dict(window_size=16, stride=8, backbone='mlp', latent_dim=4, hidden_dim=16,
+                  d_model=8, residual_enc_hidden=[4, 8], conv_kernel=3, use_ara=True, dropout=0.),
+        train=dict(epochs=2, batch_size=2, lr=.0005, weight_decay=.00001, grad_clip=5.,
+                   use_ema=True, ema_decay=.995, log_interval=0, progress=False))
 
 
 def test_frozen_pair_is_exact_consensus_and_keeps_source_unchanged():
     from nrem.engine.feature_probe import freeze,random_encoder,paired_features,state_digest
     torch.set_num_threads(1)
-    m=freeze(NREMModel(tiny_cfg()))
+    cfg = tiny_cfg()
+    cfg["nrem"]["use_ara"] = False
+    m = freeze(NREMModel(cfg))
     r=random_encoder(m.sre.residual_encoder,10)
     before=state_digest(m)
     x=torch.randn(2,2,48)
@@ -58,21 +65,3 @@ def test_channel_scaler_uses_only_train_tokens_and_handles_dev_shift():
 def test_rejects_degenerate_feature_bank(x):
     from nrem.engine.feature_probe import fit_feature_scale
     with pytest.raises(ValueError):fit_feature_scale(x)
-
-
-def test_matched_training_replays_actual_order_and_masks_and_final_ema():
-    from nrem.engine.feature_probe import train_probe,state_digest
-    torch.set_num_threads(1)
-    cfg=tiny_cfg();x=np.random.default_rng(1).normal(size=(4,5,8)).astype('float32')
-    a,ha,ma=train_probe(x,cfg,initialization_seed=21,training_seed=22,device='cpu')
-    b,hb,mb=train_probe(x.copy(),cfg,initialization_seed=21,training_seed=22,device='cpu')
-    c,hc,mc=train_probe(x*2,cfg,initialization_seed=21,training_seed=22,device='cpu')
-    assert state_digest(a)==state_digest(b)!=state_digest(c)
-    assert ha==hb and len(ha)==2
-    for key in ['initial_state_sha256','order_sha256','mask_sha256','final_rng_sha256','updates','final_epoch']:
-        assert ma[key]==mb[key]==mc[key],key
-    assert ma['updates']==4 and ma['final_epoch']==1
-    assert ma['endpoint']=='final_ema' and ma['ema_decay']==.995
-    assert a.ctm.to_log_scale is None and a.ctm.guard_radius==1
-    assert all(p.grad is None for p in a.parameters())
-    assert all(np.isfinite(list(row.values())).all() for row in ha)

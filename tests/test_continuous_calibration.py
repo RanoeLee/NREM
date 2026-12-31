@@ -59,9 +59,9 @@ def test_frozen_stats_and_scores_do_not_depend_on_query_batch_composition():
     assert stats['center'] == 3 and stats['mad'] == 2
 
 
-@pytest.mark.parametrize('bad', [[[1, 1], [1, 1]], [[float('nan'), 2]],
+@pytest.mark.parametrize('bad', [[[float('nan'), 2]],
                                  [[float('inf'), 2]], [], [1, 2, 3]])
-def test_rejects_zero_scale_nonfinite_empty_or_nonmatrix_reference(bad):
+def test_rejects_nonfinite_empty_or_nonmatrix_reference(bad):
     with pytest.raises(ValueError):
         fit(bad)
 
@@ -88,3 +88,10 @@ def test_diagnostic_metrics_do_not_fit_or_report_an_oracle_f1_threshold():
     assert result['auroc'] == result['auprc'] == 1.
     assert result['recall_at_fpr_1pct'] == 1.
     assert not any(key == 'thr' or key.startswith('oracle_') for key in result)
+
+
+def test_degenerate_reference_uses_the_fixed_scale_floor():
+    stats = fit([[1, 1], [1, 1]])
+    assert stats['mad'] == 0. and stats['scale'] == 1e-6
+    scores, _ = score([[1, 1]], [[1, 1]], [stats, stats])
+    np.testing.assert_array_equal(scores, [0.])

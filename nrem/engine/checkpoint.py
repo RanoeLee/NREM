@@ -21,5 +21,5 @@ def save_checkpoint(path: str | Path, model, optimizer=None, epoch: int = 0, met
 def load_checkpoint(path: str | Path, model, map_location='cpu'):
     ckpt = torch.load(path, map_location=map_location)
     state = ckpt.get('model_state_dict', ckpt)
-    model.load_state_dict(state, strict=False)
+    model.load_state_dict(state, strict=True)
     return ckpt
