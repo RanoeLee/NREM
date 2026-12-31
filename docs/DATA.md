@@ -2,6 +2,11 @@
 
 ## Download
 
+The [reviewer packages](REPRODUCIBILITY.md#verify-the-pretrained-models)
+contain no waveforms. Rebuilding the table and checking saved scores
+require no dataset download. Use the validation split below to replay the
+pretrained models.
+
 - [MotorEol dataset page](https://github.com/RanoeLee/IPML-EOL-datasets/tree/main/MotorEol)
 - [Validation/test archive](https://github.com/RanoeLee/IPML-EOL-datasets/releases/download/val-test-v1-20261209/MotorEol_val_test_v1.tar.gz)
 - [Release and archive checksum file](https://github.com/RanoeLee/IPML-EOL-datasets/releases/tag/val-test-v1-20261209)

@@ -57,8 +57,14 @@ def _dataset(root, cfg, stats=None, files=None):
         files=files, infer_labels=False)
 
 
-def _loader(dataset, cfg):
-    return DataLoader(dataset, batch_size=REFERENCE_BATCH_SIZE, shuffle=False,
+def _checked_batch_size(value):
+    if type(value) is not int or value <= 0:
+        raise ValueError('A positive integer reference batch size is required')
+    return value
+
+
+def _loader(dataset, cfg, batch_size=REFERENCE_BATCH_SIZE):
+    return DataLoader(dataset, batch_size=_checked_batch_size(batch_size), shuffle=False,
                       num_workers=cfg['train'].get('num_workers', 0), collate_fn=pad_collate_fn)
 
 
@@ -84,19 +90,21 @@ def train_release(config, train_root, output, seed, device):
     return snapshot['audit']
 
 
-def _deploy(model, dataset, cfg, output, seed, device, audit):
+def _deploy(model, dataset, cfg, output, seed, device, audit, batch_size=REFERENCE_BATCH_SIZE):
     calibrations = {}
     if model.model.use_ara:
-        calibrations = fit_reference(model, _loader(dataset, cfg), device, seed)
+        calibrations = fit_reference(model, _loader(dataset, cfg, batch_size), device, seed)
     normalizer = {key: torch.as_tensor(value) for key, value in dataset.norm_stats.items()}
     (output / 'calibration.json').write_text(json.dumps(calibrations, indent=2) + '\n')
     torch.save(dict(version=2, config=cfg, state_dict=model.state_dict(),
-                    seed=seed, reference_batch_size=REFERENCE_BATCH_SIZE, normalizer=normalizer,
+                    seed=seed, reference_batch_size=batch_size, normalizer=normalizer,
                     variant=model.model.variant, audit=audit), output / 'checkpoint.pt')
 
 
-def refit_release(config, ema, normalizer, train_root, train_order, output, seed, device):
-    """Rebuild both references for an existing final EMA without any optimizer."""
+def refit_release(config, ema, normalizer, train_root, train_order, output, seed, device,
+                  reference_batch_size=REFERENCE_BATCH_SIZE):
+    """Rebuild both references using the original mask seed and draw grouping."""
+    _checked_batch_size(reference_batch_size)
     train_root, output = _training_root(train_root), Path(output).resolve()
     if output.exists():
         raise FileExistsError(output)
@@ -120,7 +128,7 @@ def refit_release(config, ema, normalizer, train_root, train_order, output, seed
     audit = dict(endpoint='final_ema', source='shared_ema', updates=0, products=len(dataset),
                  order_sha256=hashlib.sha256(json.dumps(order).encode()).hexdigest())
     output.mkdir(parents=True, exist_ok=False)
-    _deploy(model, dataset, cfg, output, seed, device, audit)
+    _deploy(model, dataset, cfg, output, seed, device, audit, reference_batch_size)
     return audit
 
 
@@ -150,7 +158,8 @@ def evaluate_release(run, data_root, split, output, device):
     _check_normalizer(stats, cfg)
     files, labels, keys = load_public_split(data_root, split)
     dataset = _dataset(data_root, cfg, stats, files)
-    query = collect_branches(model, _loader(dataset, cfg), device)
+    loader = _loader(dataset, cfg, checkpoint.get('reference_batch_size', REFERENCE_BATCH_SIZE))
+    query = collect_branches(model, loader, device)
     scores = score_branches(model, query)
     primary = {'Benchmark': 'raw_rec', 'SRE': 'raw_u1', 'NREM': 'REA'}[variant]
     metrics = diagnostic_metrics(labels, scores[primary])

@@ -4,6 +4,23 @@ Nested Residual Evidence Modeling (NREM) assigns one anomaly score to each
 motor from a six-channel end-of-line recording. It learns from unlabeled
 training products that may include defects.
 
+## Verify the ARA results
+
+Download [reviewer quickcheck v2](https://github.com/RanoeLee/NREM/releases/tag/reviewer-quickcheck-v2)
+and check your ZIP against [SHA256SUMS.txt](https://github.com/RanoeLee/NREM/releases/download/reviewer-quickcheck-v2/SHA256SUMS.txt).
+Both packages cover the 600-motor validation set.
+
+| Download | What to run after extraction |
+| --- | --- |
+| [Table only](https://github.com/RanoeLee/NREM/releases/download/reviewer-quickcheck-v2/nrem_table_v2.zip) | Run `python table.py` with the Python standard library to check 112 means and 112 sample standard deviations from 448 recorded rows across 16 split and seed pairs. |
+| [Table, scores and 21 checkpoints](https://github.com/RanoeLee/NREM/releases/download/reviewer-quickcheck-v2/nrem_quickcheck_21models_v2.zip) | Run `python review.py` to check saved scores for split 1524 and seed 1177 at seven contamination rates. Add `--data-root /path/to/MotorEol_val_test_v1` to replay all 21 models. |
+
+Each full NREM checkpoint reuses frozen autoencoder and SRE weights from
+the final exponential moving average (EMA). Its ARA reference and REA
+calibration were fitted on that run's original training cohort. Neither
+ZIP contains waveforms. See [setup and replay commands](docs/REPRODUCIBILITY.md#verify-the-pretrained-models)
+and [MotorEol data](docs/DATA.md).
+
 ## How the current model works
 
 1. An MLP autoencoder reconstructs each signal window. **Sample Residual
@@ -32,9 +49,8 @@ python -m pip install -e ".[dev]"
 python -m pytest
 ```
 
-**No pretrained ARA checkpoint is available in this release.** The following
-commands require a separate training cohort. Choose a fresh output directory
-for each command.
+To train a new model, supply a separate training cohort. Choose a fresh
+output directory for each command.
 
 ```bash
 python train.py --config configs/release/NREM.yaml \
@@ -71,19 +87,3 @@ It includes NumPy signals, JSON labels, membership manifests and checksums.
 Keep both splits separate from training, normalization and calibration.
 The Motor training set is scheduled for public release upon acceptance of
 the accompanying manuscript.
-
-## Archived CTM quickcheck
-
-The [v1 release](https://github.com/RanoeLee/NREM/releases/tag/reviewer-quickcheck-v1)
-verifies the earlier CTM model only. Its weights and recorded scores cannot
-verify ARA. Use the bundled scripts for replay and the
-[archived source at `c105da2`](https://github.com/RanoeLee/NREM/tree/c105da226b05a5a1084bf7d5dd255bd32dfa586d)
-for the previous implementation.
-
-| Download | Scope |
-| --- | --- |
-| [Table check (17 KB)](https://github.com/RanoeLee/NREM/releases/download/reviewer-quickcheck-v1/nrem_table_v1.zip) | `python table.py` recomputes means and sample standard deviations from 448 recorded results using the Python standard library. |
-| [21 pretrained models (1.04 GB)](https://github.com/RanoeLee/NREM/releases/download/reviewer-quickcheck-v1/nrem_quickcheck_21models_v1.zip) | Includes the table check, saved product scores and weights for split 1524 and initialization 1177 at seven contamination rates. |
-
-See [archive checksums](https://github.com/RanoeLee/NREM/releases/download/reviewer-quickcheck-v1/SHA256SUMS.txt)
-and [validation replay instructions](docs/REPRODUCIBILITY.md#verify-the-pretrained-models).

@@ -83,7 +83,8 @@ def test_nested_evaluation_package_rejected_before_normalization(tmp_path):
         train_release(tmp_path / "unused.yaml", tmp_path, tmp_path / "out", 1177, "cpu")
 
 
-def test_refit_preserves_ema_and_rejects_duplicate_training_files(tmp_path):
+@pytest.mark.parametrize("batch_size", [32, 64])
+def test_refit_preserves_ema_and_rejects_duplicate_training_files(tmp_path, batch_size):
     from nrem.engine.public_release import refit_release
     from nrem.methods.nrem import NREMMethod
     cfg = tiny_cfg()
@@ -105,9 +106,12 @@ def test_refit_preserves_ema_and_rejects_duplicate_training_files(tmp_path):
     with pytest.raises(ValueError, match="duplicate"):
         refit_release(config, ema, norm, root, order, run, 4821, "cpu")
     order.write_text(json.dumps(["1.npy", "0.npy"]))
-    audit = refit_release(config, ema, norm, root, order, run, 4821, "cpu")
+    with pytest.raises(ValueError, match="positive integer"):
+        refit_release(config, ema, norm, root, order, run, 4821, "cpu", reference_batch_size=0)
+    audit = refit_release(config, ema, norm, root, order, run, 4821, "cpu",
+                          reference_batch_size=batch_size)
     assert audit["updates"] == 0 and audit["products"] == 2
     saved = torch.load(run / "checkpoint.pt", map_location="cpu", weights_only=True)
-    assert saved["seed"] == 4821 and saved["reference_batch_size"] == 32
+    assert saved["seed"] == 4821 and saved["reference_batch_size"] == batch_size
     assert all(torch.equal(saved["state_dict"][k], v) for k, v in state.items())
     assert set(p.name for p in run.iterdir()) == {"checkpoint.pt", "calibration.json"}

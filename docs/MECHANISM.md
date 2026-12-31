@@ -49,8 +49,10 @@ decay 0.995. Freeze the final EMA for all subsequent steps.
 
 The reference and the scored descriptor use different masks. One pass
 through the training loader collects both sets of descriptors. Use the
-initialization seed for mask sampling and batches of 32 products in loader
-order. For each batch, reuse the same residuals for both operations.
+initialization seed for mask sampling and preserve the original product
+order and batch size. The default is 32 products. The Table III reference
+uses 64 products per batch. For each batch, reuse the same residuals for
+both operations.
 
 1. Use synchronized alternating masks to collect `u1` and `e_alt`.
 2. Use independent random masks with the training probabilities to collect

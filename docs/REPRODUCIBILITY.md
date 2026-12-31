@@ -1,5 +1,8 @@
 # Training and evaluation
 
+For Table III, [verify the pretrained models](#verify-the-pretrained-models)
+without training or recalibrating them.
+
 ## Installation
 
 Use Python 3.10+ with a compatible PyTorch build. From the repository root,
@@ -19,8 +22,7 @@ a particular trained run also requires its own checkpoint and preprocessing.
 Supply a separate folder of unlabeled training products. Each `.npy` file
 represents one motor, typically shaped `(6, 48000)`. Keep validation and
 test records outside the training tree. The [public data archive](DATA.md)
-contains only evaluation products. The current release does not distribute
-pretrained ARA weights.
+contains only evaluation products.
 
 ```bash
 python train.py --config configs/release/NREM.yaml \
@@ -45,7 +47,7 @@ The trainer fits channel normalization on the training cohort and freezes
 the final EMA after 80 epochs. Initialization uses `--seed`. Stochastic
 training and product ordering use `--seed` plus 4,000,003. For NREM, the
 offline mask sampler starts from the initialization seed. Calibration reads
-training products in loader order with a batch size of 32 and collects
+training products in loader order with a default batch size of 32 and collects
 random and alternating descriptors for each batch. Preserve the file order,
 batch size, seed and device when comparing prototypes. The
 [mechanism guide](MECHANISM.md) specifies both median conventions.
@@ -70,8 +72,12 @@ python refit.py --ema ema.pt --normalizer normalizer.npz \
 ```
 
 This writes a fresh `checkpoint.pt` and `calibration.json`. Old scores and
-references are never read. A shared EMA alone is insufficient to recover
-ARA without its own training inputs.
+references are never read. The default reference batch size is 32 products.
+To reconstruct a **Table III** prototype from the original shared EMA and
+its training cohort, add `--reference-batch-size 64` to the command above.
+Batch boundaries can affect the random masks drawn with a fixed seed.
+The pretrained NREM checkpoints already contain these prototypes and REA
+statistics, so replay skips this step.
 
 ## Run artifacts
 
@@ -113,28 +119,53 @@ output directory for that split.
 
 ## Verify the pretrained models
 
-**Archived CTM only.** These instructions apply to the
-[v1 quickcheck](https://github.com/RanoeLee/NREM/releases/tag/reviewer-quickcheck-v1).
-See the [earlier source tree](https://github.com/RanoeLee/NREM/tree/c105da226b05a5a1084bf7d5dd255bd32dfa586d).
-The bundled models and scores cannot validate the ARA implementation.
+Use Python 3.10+ and the [v2 release](https://github.com/RanoeLee/NREM/releases/tag/reviewer-quickcheck-v2).
+Download the [table ZIP](https://github.com/RanoeLee/NREM/releases/download/reviewer-quickcheck-v2/nrem_table_v2.zip)
+or the [21-model ZIP](https://github.com/RanoeLee/NREM/releases/download/reviewer-quickcheck-v2/nrem_quickcheck_21models_v2.zip).
+Compare its SHA-256 with [SHA256SUMS.txt](https://github.com/RanoeLee/NREM/releases/download/reviewer-quickcheck-v2/SHA256SUMS.txt)
+before extraction. Run the commands below from the folder containing
+`table.py`. Neither ZIP includes raw waveforms.
 
-Use Python 3.10+ and verify the [ZIP checksums](https://github.com/RanoeLee/NREM/releases/download/reviewer-quickcheck-v1/SHA256SUMS.txt).
-Extract the [small table archive](https://github.com/RanoeLee/NREM/releases/download/reviewer-quickcheck-v1/nrem_table_v1.zip)
-or the [21-model archive](https://github.com/RanoeLee/NREM/releases/download/reviewer-quickcheck-v1/nrem_quickcheck_21models_v1.zip).
-From the extracted folder containing `table.py`, run `python table.py` to
-aggregate the recorded results across 16 split and initialization pairs.
+### Rebuild Table III
 
-In the larger archive, verify the saved product scores with the bundled
-`review.py`.
+Both ZIPs include a standard-library check of the recorded validation metrics.
+
+```bash
+python table.py
+```
+
+The 448 rows in `runs.csv` cover seven contamination rates, four readouts
+and 16 split and initialization pairs per cell. The script checks 112 means
+and 112 sample standard deviations for AUROC, average precision and recall
+at 1% and 5% false-positive rates. This check runs no model inference.
+
+### Check saved validation scores
+
+The remaining checks use the 21-model ZIP. Install its dependencies and
+recompute the metrics from saved scores for all 600 validation motors.
 
 ```bash
 python -m pip install -r requirements.txt
 python review.py
 ```
 
-For waveform replay, place the [MotorEol archive](DATA.md#download) in the
-same folder. The two replay commands below cover one contamination rate
-and all seven rates, respectively.
+The models cover split 1524 and initialization seed 1177 at 0%, 1%, 5%,
+8%, 12%, 16% and 20% contamination. Each rate has three checkpoints and
+four readouts, giving 28 readouts and 112 metrics. Compare these metrics
+with the matching rows of `runs.csv`. The table means cover all 16 pairs.
+
+| Method in `runs.csv` | Checkpoint | Readout | Product score |
+| --- | --- | --- | --- |
+| `Benchmark` | Independent Benchmark | `raw_rec` | Mean reconstruction energy |
+| `SRE` | Independent SRE | `raw_u1` | Mean SRE energy |
+| `SRE+ARA` | NREM | `raw_u12` | Mean of the per-window sum of SRE and ARA energies |
+| `SRE+ARA+REA` | Same NREM | `REA` | `0.2 * T1 + 0.8 * T2` with frozen training calibration |
+
+### Replay validation waveforms
+
+Place the [MotorEol archive](DATA.md#download) in the extracted folder.
+The first replay checks three models at 20% contamination. The second
+checks all seven rates and writes results to a new directory.
 
 ```bash
 tar -xzf MotorEol_val_test_v1.tar.gz
@@ -142,8 +173,19 @@ python review.py --data-root MotorEol_val_test_v1 --rate 20
 python review.py --data-root MotorEol_val_test_v1 --out replay-all
 ```
 
-The full replay uses 600 validation motors and checks 28 readouts and 112
-metrics for split 1524 and initialization 1177. Compare the outputs with the
-corresponding rows in `runs.csv`. The archive uses its own normalization,
-CTM energies and calibration. Its full checkpoint supplies both the
-uncalibrated sum and the calibrated two-stream score.
+Each checkpoint also works independently with the
+[v2 evaluator](https://github.com/RanoeLee/NREM/blob/reviewer-quickcheck-v2/evaluate.py).
+Run this example from the extracted folder with `evaluate.py` available
+there, or supply its path in the command.
+
+```bash
+python evaluate.py --run weights/c20_NREM \
+  --data-root MotorEol_val_test_v1 --split val \
+  --out replay-nrem-20 --device cuda
+```
+
+The evaluator reads the batch size from the checkpoint. The reviewer
+models use 4 for Benchmark and SRE and 64 for NREM. Each full model
+uses the frozen autoencoder and SRE weights from its original final EMA.
+Its ARA reference and REA statistics were refitted on its own 2,000
+training products. [Model provenance](PROVENANCE.md) explains these steps.

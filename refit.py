@@ -3,7 +3,7 @@
 import argparse
 import json
 
-from nrem.engine.public_release import refit_release
+from nrem.engine.public_release import REFERENCE_BATCH_SIZE, refit_release
 
 
 def main():
@@ -14,11 +14,13 @@ def main():
     parser.add_argument('--train-root', required=True, help='Training-only folder')
     parser.add_argument('--train-order', required=True, help='JSON list of original relative training paths')
     parser.add_argument('--seed', type=int, required=True, help='Original initialization seed')
+    parser.add_argument('--reference-batch-size', type=int, default=REFERENCE_BATCH_SIZE,
+                        help='Products per reference batch (default 32, reviewer table 64)')
     parser.add_argument('--out', required=True)
     parser.add_argument('--device', default='cuda', choices=['cpu', 'cuda'])
     args = parser.parse_args()
     audit = refit_release(args.config, args.ema, args.normalizer, args.train_root,
-                          args.train_order, args.out, args.seed, args.device)
+                          args.train_order, args.out, args.seed, args.device, args.reference_batch_size)
     print(json.dumps(audit, indent=2))
 
 

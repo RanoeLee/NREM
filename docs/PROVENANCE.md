@@ -14,29 +14,40 @@ calibration scalars alongside the inference weights and normalizer. Each
 training cohort produces its own reference and calibration. See
 [the scoring equations](MECHANISM.md) and [run artifacts](REPRODUCIBILITY.md#run-artifacts).
 
-## How archived ARA experiments were produced
+## Reviewer quickcheck v2
 
-The archived ARA experiments reused the frozen autoencoder and SRE weights
-from earlier full-model EMA checkpoints. For each run, the shared encoder
-produced descriptors from its original training cohort. These descriptors
-supplied a new ARA prototype and fresh REA calibration. The archived
-experiments used no CTM outputs for scoring and performed no additional
-neural training.
+The [v2 release](https://github.com/RanoeLee/NREM/releases/tag/reviewer-quickcheck-v2)
+includes the [ARA implementation](https://github.com/RanoeLee/NREM/tree/reviewer-quickcheck-v2).
+The table covers four splits and four initialization seeds. The 21
+checkpoints cover split 1524 and seed 1177, with separate Benchmark, SRE
+and NREM models at each of seven contamination rates.
+
+For each full NREM run, we kept the frozen autoencoder and SRE parameters
+from the original final EMA and retained the matching channel normalizer.
+We fitted a new ARA reference and REA statistics on that run's 2,000
+training products, without updating neural parameters or using CTM outputs.
+The two NREM readouts, `raw_u12` and `REA`, share this checkpoint.
+The Benchmark and SRE readouts use their own independently trained models.
+
+Table III used batches of 64 products to fit each ARA reference. The
+figure example used the default batch size of 32. Different batch sizes
+can change the random masks drawn for a given seed. The v2 checkpoints
+store the Table III reference and calibration. Replay uses batches of 64
+for NREM and 4 for the independent Benchmark and SRE models.
+
+The [replay instructions](REPRODUCIBILITY.md#verify-the-pretrained-models)
+cover saved scores and validation waveforms. The ZIPs omit raw signals.
+All 21 checkpoints include the preprocessing and scoring state needed for
+evaluation without the training cohort.
 
 Running `train.py` now trains a new model from initialization with the
 current objective. Even with the same seed, a new optimization run can
-produce different weights from the archived EMA. Reproducing the archived
-scores requires those exact frozen weights, the matching normalizer,
-training cohort and mask draws. Pretrained ARA checkpoints are unavailable
-in this release.
+produce different weights from the archived EMA. Rebuilding a prototype
+from the original EMA requires the matching normalizer, training cohort
+and mask draws. See [how to refit a shared EMA](REPRODUCIBILITY.md#refit-a-shared-final-ema).
 
-## Historical CTM release
+## Historical CTM source
 
 The [previous public source](https://github.com/RanoeLee/NREM/tree/c105da226b05a5a1084bf7d5dd255bd32dfa586d)
-uses Contextual Trajectory Modeling (CTM) for the second stream. The
-[reviewer quickcheck v1](https://github.com/RanoeLee/NREM/releases/tag/reviewer-quickcheck-v1)
-preserves that method's saved results, model weights and replay scripts.
-Its second-stream energies, calibration statistics and checkpoint format
-are specific to the previous method. Follow the
-[archived verification instructions](REPRODUCIBILITY.md#verify-the-pretrained-models)
-to inspect the CTM results. These files cannot establish ARA performance.
+used Contextual Trajectory Modeling (CTM) for the second stream.
+Its second-stream energies and calibration are specific to CTM.
